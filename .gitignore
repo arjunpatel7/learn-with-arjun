@@ -1,0 +1,15 @@
+# shikhu local database (contains captured prompts)
+coverage.db
+
+# secrets & environment
+.env
+.env.*
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# macOS
+.DS_Store
