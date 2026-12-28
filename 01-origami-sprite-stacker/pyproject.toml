@@ -1,0 +1,8 @@
+[project]
+name = "origami-sprite-stacker"
+version = "0.1.0"
+description = "Turn origami photos into rotating pseudo-3D pixel-art GIFs using sprite stacking."
+requires-python = ">=3.10"
+dependencies = [
+    "pillow>=10.0,<13",
+]
