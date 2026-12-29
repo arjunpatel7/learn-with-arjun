@@ -37,11 +37,12 @@ Requires Python 3.10+ and [`uv`](https://docs.astral.sh/uv/) (or `pip install -e
 ```bash
 cd 01-origami-sprite-stacker
 
-# 1. End-to-end: folder of origami photos -> out/spin.gif
-uv run --env-file ../.env stack.py photos/ -o out --size 48
+# 1. End-to-end: folder of origami photos -> out/<subject>/06_spin.gif (+ numbered debug stages)
+uv run --env-file ../.env stack.py photos/ori-bear --size 48 --key-color cyan \
+  --detail "Brown origami bear with dark charcoal snout holding a crimson-red heart"
 
-# 2. Or reuse a previously generated 2x2 sheet (skips the API call)
-uv run stack.py --sheet out/raw_sheet.png -o out --size 48
+# 2. Or reuse a previously generated 2x2 sheet (skips the API call; add --flip-side if side faces left)
+uv run stack.py --sheet out/ori-bear/01_raw_sheet.png -o out/ori-bear --size 48 --flip-side
 
 # 3. Run any stage standalone:
 uv run render.py --demo -o demo_spin.gif                   # built-in 3D pagoda demo
