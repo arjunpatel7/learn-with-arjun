@@ -19,12 +19,12 @@ def load_views(views_dir: Path) -> dict[str, Image.Image]:
     return loaded
 
 
-def carve_voxels(views: dict[str, Image.Image]) -> list[list[list[bool]]]:
+def carve_voxels(views: dict[str, Image.Image], flip_side: bool = False) -> list[list[list[bool]]]:
     """Carve an N x N x N occupancy grid by intersecting Front, Side, and Top silhouettes.
 
     Coordinate convention (0 <= x, y, z < N):
       x: left -> right   (front col = x, back col = N-1-x, top col = x)
-      y: back -> front   (side col = y, top row = y)
+      y: back -> front   (side col = y, or N-1-y if flip_side; top row = y)
       z: bottom -> top   (front/back/side row = N-1-z)
     """
     n = views["front"].width
@@ -36,7 +36,8 @@ def carve_voxels(views: dict[str, Image.Image]) -> list[list[list[bool]]]:
     for z in range(n):
         row_z = n - 1 - z
         for y in range(n):
-            if side_a[y, row_z] == 0:
+            col_y = (n - 1 - y) if flip_side else y
+            if side_a[col_y, row_z] == 0:
                 continue
             for x in range(n):
                 if front_a[x, row_z] > 0 and top_a[x, y] > 0:
@@ -51,14 +52,21 @@ def _sample_voxel_color(
     grid: list[list[list[bool]]],
     px: dict[str, object],
     n: int,
+    flip_side: bool = False,
 ) -> tuple[int, int, int, int]:
-    """Color a voxel by averaging all views that directly see its exposed faces."""
+    """Color a voxel by averaging only the views with an unobstructed line of sight to it."""
     row_z = n - 1 - z
+    col_y = (n - 1 - y) if flip_side else y
+    vis_top = all(not grid[zz][y][x] for zz in range(z + 1, n))
+    vis_front = all(not grid[z][yy][x] for yy in range(y + 1, n))
+    vis_back = all(not grid[z][yy][x] for yy in range(0, y))
+    vis_side = all(not grid[z][y][xx] for xx in range(0, x)) or all(not grid[z][y][xx] for xx in range(x + 1, n))
+
     candidates = [
-        (z == n - 1 or not grid[z + 1][y][x], px["top"][x, y]),
-        (y == n - 1 or not grid[z][y + 1][x], px["front"][x, row_z]),
-        (y == 0 or not grid[z][y - 1][x], px["back"][n - 1 - x, row_z]),
-        (x == 0 or x == n - 1 or not grid[z][y][x - 1] or not grid[z][y][x + 1], px["side"][y, row_z]),
+        (vis_top, px["top"][x, y]),
+        (vis_front, px["front"][x, row_z]),
+        (vis_back, px["back"][n - 1 - x, row_z]),
+        (vis_side, px["side"][col_y, row_z]),
     ]
     visible = [rgba for exposed, rgba in candidates if exposed and rgba[3] > 0]
     if not visible:  # interior voxel: fall back to any opaque projected view
@@ -74,6 +82,7 @@ def _sample_voxel_color(
 def voxels_to_slices(
     grid: list[list[list[bool]]],
     views: dict[str, Image.Image],
+    flip_side: bool = False,
 ) -> list[Image.Image]:
     """Project view colors onto occupied voxels and export bottom-to-top horizontal slices."""
     n = len(grid)
@@ -91,7 +100,7 @@ def voxels_to_slices(
         for y in range(n):
             for x in range(n):
                 if grid[z][y][x]:
-                    out_px[x, y] = _sample_voxel_color(x, y, z, grid, px, n)
+                    out_px[x, y] = _sample_voxel_color(x, y, z, grid, px, n, flip_side=flip_side)
         slices.append(img)
     return slices
 
@@ -111,11 +120,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Carve 4 orthographic views into a 3D slice strip.")
     parser.add_argument("views_dir", type=Path, help="Directory containing front/back/side/top.png")
     parser.add_argument("-o", "--output", type=Path, default=Path("slices.png"), help="Output strip PNG")
+    parser.add_argument("--flip-side", action="store_true", help="Mirror side view horizontally if object faces left")
     args = parser.parse_args()
 
     views = load_views(args.views_dir)
-    grid = carve_voxels(views)
-    slices = voxels_to_slices(grid, views)
+    grid = carve_voxels(views, flip_side=args.flip_side)
+    slices = voxels_to_slices(grid, views, flip_side=args.flip_side)
     out = save_slice_strip(slices, args.output)
     occupied = sum(cell for layer in grid for row in layer for cell in row)
     print(f"Carved {occupied} voxels into {len(slices)} slices -> {out}")

@@ -11,5 +11,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# generated runs & local media
+01-origami-sprite-stacker/out/
+01-origami-sprite-stacker/*_spin.gif
+
 # macOS
 .DS_Store
