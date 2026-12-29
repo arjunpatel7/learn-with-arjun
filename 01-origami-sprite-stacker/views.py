@@ -8,15 +8,19 @@ from io import BytesIO
 from pathlib import Path
 from statistics import median
 
-from PIL import Image
+from PIL import Image, ImageOps
+import pillow_heif
 
-DEFAULT_MODEL = "gemini-2.5-flash-image"
+pillow_heif.register_heif_opener()
+
+DEFAULT_MODEL = "gemini-nano-banana-3"
 VIEW_NAMES = ("front", "back", "side", "top")
 
 TURNAROUND_PROMPT = """\
-Using the reference photo(s) of this physical origami object, draw a clean 2x2
-orthographic pixel-art turnaround sheet on a flat solid bright magenta (#FF00FF)
-background with NO borders, NO dividing lines, NO text labels, and NO drop shadows.
+Using the reference photo(s) of this physical origami object, draw ONLY the origami
+object itself (omit any hands, fingers, desk, or background from the photos) as a
+clean 2x2 orthographic pixel-art turnaround sheet on a flat solid bright magenta
+(#FF00FF) background with NO borders, NO dividing lines, NO text labels, and NO drop shadows.
 
 Exact 2x2 quadrant layout (strict orthographic projection, zero perspective):
 - Top-left: FRONT view (straight-on)
@@ -28,12 +32,19 @@ Use crisp, clean pixel-art shading with consistent colors and proportions across
 """
 
 
+def _load_photo(path: Path, max_dim: int = 1024) -> Image.Image:
+    """Open a photo (including iPhone HEIC), fix EXIF rotation, and cap upload size."""
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+    return img
+
+
 def generate_sheet(photo_paths: list[Path], model: str = DEFAULT_MODEL) -> Image.Image:
     """Call the Gemini Nano Banana API once to generate a 2x2 orthographic sheet."""
     from google import genai
     from google.genai import types
 
-    photos = [Image.open(p).convert("RGB") for p in photo_paths]
+    photos = [_load_photo(p) for p in photo_paths]
     client = genai.Client()  # reads GEMINI_API_KEY from the environment
     response = client.models.generate_content(
         model=model,
@@ -112,6 +123,39 @@ def remove_background(img: Image.Image, tolerance: int = 45) -> Image.Image:
     return out
 
 
+def _keep_main_subject(img: Image.Image) -> Image.Image:
+    """Drop detached text labels or specks by keeping only the largest opaque region."""
+    w, h = img.size
+    px = img.load()
+    visited = bytearray(w * h)
+    largest: list[tuple[int, int]] = []
+
+    for sy in range(h):
+        for sx in range(w):
+            if visited[sy * w + sx] or px[sx, sy][3] == 0:
+                continue
+            comp: list[tuple[int, int]] = []
+            queue: deque[tuple[int, int]] = deque([(sx, sy)])
+            visited[sy * w + sx] = 1
+            while queue:
+                x, y = queue.popleft()
+                comp.append((x, y))
+                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if 0 <= nx < w and 0 <= ny < h:
+                        idx = ny * w + nx
+                        if not visited[idx] and px[nx, ny][3] > 0:
+                            visited[idx] = 1
+                            queue.append((nx, ny))
+            if len(comp) > len(largest):
+                largest = comp
+
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out_px = out.load()
+    for x, y in largest:
+        out_px[x, y] = px[x, y]
+    return out
+
+
 def align_views(views: dict[str, Image.Image], size: int = 32) -> dict[str, Image.Image]:
     """Scale all 4 views with one shared factor and align them on a clean pixel grid."""
     cropped: dict[str, Image.Image] = {}
@@ -179,7 +223,10 @@ def main() -> None:
         parser.error("Provide reference photo(s) or pass --sheet <2x2_sheet.png>.")
 
     raw_views = split_quadrants(sheet)
-    clean_views = {name: remove_background(im, args.tolerance) for name, im in raw_views.items()}
+    clean_views = {
+        name: _keep_main_subject(remove_background(im, args.tolerance))
+        for name, im in raw_views.items()
+    }
     aligned = align_views(clean_views, size=args.size)
     preview = save_views(aligned, args.out_dir)
     print(f"Saved 4 aligned {args.size}x{args.size} views to {args.out_dir} (preview: {preview})")
