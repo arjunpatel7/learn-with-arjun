@@ -32,7 +32,23 @@ Built as **four small, standalone scripts (~60–100 lines each)** — one conce
 
 ## How to Run
 
-*(To be filled in once `stack.py` is wired up.)*
+Requires Python 3.10+ and [`uv`](https://docs.astral.sh/uv/) (or `pip install -e .`). Set `GEMINI_API_KEY` in your shell or repo `.env` for the Nano Banana turnaround step.
+
+```bash
+cd 01-origami-sprite-stacker
+
+# 1. End-to-end: folder of origami photos -> out/spin.gif
+uv run --env-file ../.env stack.py photos/ -o out --size 48
+
+# 2. Or reuse a previously generated 2x2 sheet (skips the API call)
+uv run stack.py --sheet out/raw_sheet.png -o out --size 48
+
+# 3. Run any stage standalone:
+uv run render.py --demo -o demo_spin.gif                   # built-in 3D pagoda demo
+uv run --env-file ../.env views.py photos/*.HEIC -o views  # photos -> 4 aligned views
+uv run carve.py views/ -o slices.png                       # 4 views -> 3D slice strip
+uv run render.py slices.png -o spin.gif                    # slice strip -> spinning GIF
+```
 
 ## Key Takeaways
 
